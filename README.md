@@ -13,4 +13,4 @@ while using standard MCP Streamable HTTP.
 The gateway uses the local Rex server's configured remotes. It does not require
 a separate host registry. Public source does not make the runtime endpoint public.
 
-License selection is pending; no open-source license has been granted yet.
+Licensed under the [MIT License](LICENSE).

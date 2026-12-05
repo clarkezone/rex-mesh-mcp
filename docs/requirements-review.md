@@ -11,7 +11,7 @@ requirements, not implementation correctness or deployment security.
 | Are controls for a future write feature burdening V1? | Removed mutation journals, deduplication, control opt-ins and custom identity/snapshot machinery. Kept explicit targeting, finite work and honest errors. |
 | Does read-only imply confidentiality? | The draft explicitly states that admitted clients can read terminal secrets. No per-session restriction or unreliable automatic redaction is assumed. |
 | Is “streamable” confused with live agent monitoring? | Compared captures, polling and live updates; client support and background scheduling are separate requirements. |
-| Does a public repository already make this licensed open-source software? | README states license selection is pending. Select a license before releasing code; none was chosen on the owner's behalf. |
+| Does the project grant an open-source license? | The repository includes the MIT License, selected in the subsequent license review, and the README links to it. |
 
 The requirements now have 13 entries instead of 39. Each describes necessary
 V1 behavior or a small operational safeguard; detailed schemas, numeric limits
