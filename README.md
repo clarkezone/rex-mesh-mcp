@@ -1,16 +1,16 @@
 # rex-mesh-mcp
 
-A planned MCP gateway for Grok Bot to observe and control an approved mesh of
-Rex servers, sessions, tabs and terminal panes over a private Tailscale connection.
+A planned Zig MCP gateway for observing Rex servers, sessions, tabs and terminal
+panes over a private Tailscale connection. V1 is read-only and targets Grok Bot,
+while using standard MCP Streamable HTTP.
 
-**Status: requirements drafted, awaiting review.** No implementation is available.
+**Status: requirements under review. No implementation is available.**
 
-- [Requirements and open questions](docs/requirements.md)
-- [Original research brief](BRIEF.md)
+- [Requirements and monitoring options](docs/requirements.md)
+- [Project brief](BRIEF.md)
+- [Requirements review](docs/requirements-review.md)
 
-The project is intended to be public at `clarkezone/rex-mesh-mcp` on GitHub.
-Public source does not imply a publicly accessible gateway: the proposed runtime
-endpoint remains private to the approved tailnet policy.
+The gateway uses the local Rex server's configured remotes. It does not require
+a separate host registry. Public source does not make the runtime endpoint public.
 
-The requirements are also mirrored in AI Core memory under
-`projects/Clarkezone/Rex-Mesh-MCP/requirements.md` for review comments.
+License selection is pending; no open-source license has been granted yet.
