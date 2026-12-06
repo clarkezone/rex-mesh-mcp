@@ -7,6 +7,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = target.result.os.tag == .macos,
     });
     const exe = b.addExecutable(.{ .name = "rex-mesh-mcp", .root_module = module });
     b.installArtifact(exe);
