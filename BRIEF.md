@@ -8,8 +8,8 @@ V1 is read-only: discover the local server and its configured remotes, list
 sessions, inspect tabs/panes and read terminal output. Reuse Rex's existing
 capabilities and keep the adapter minimal. Control is outside V1.
 
-The [requirements](docs/requirements.md) are the current scope. This project is
-at the requirements-review stage; implementation and deployment have not begun.
+The [requirements](docs/requirements.md) define V1 scope. Capture pane output on
+request.
 Use the public Rex and MCP documentation and the iCloud Mail MCP project's
 transport, logging and resource-limit lessons as references.
 

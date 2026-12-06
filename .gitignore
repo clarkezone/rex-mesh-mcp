@@ -5,3 +5,6 @@ AGENTS.override.md
 .env
 .env.*
 target/
+.zig-cache/
+zig-out/
+__pycache__/
