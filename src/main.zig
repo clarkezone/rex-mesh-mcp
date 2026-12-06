@@ -210,15 +210,11 @@ pub fn main(init: std.process.Init) !void {
 
     std.log.info("gateway listening in read-only mode", .{});
     while (!stopping.load(.monotonic)) {
-        var fd: std.posix.pollfd = .{ .fd = listener.socket.handle, .events = std.posix.POLL.IN, .revents = 0 };
-        const ready = std.os.linux.poll(@ptrCast(&fd), 1, 200);
-        switch (std.posix.errno(ready)) {
-            .SUCCESS => {},
-            .INTR => continue,
-            else => return error.ListenerFailed,
-        }
+        var fds = [_]std.posix.pollfd{.{ .fd = listener.socket.handle, .events = std.posix.POLL.IN, .revents = 0 }};
+        const ready = try std.posix.poll(&fds, 200);
+        if (stopping.load(.monotonic)) break;
         if (ready == 0) continue;
-        if (fd.revents & std.posix.POLL.IN == 0) return error.ListenerFailed;
+        if (fds[0].revents & std.posix.POLL.IN == 0) return error.ListenerFailed;
         const stream = listener.accept(init.io) catch |err| switch (err) {
             error.ConnectionAborted, error.WouldBlock => continue,
             else => return err,
