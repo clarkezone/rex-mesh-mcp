@@ -15,7 +15,7 @@ requirements, not implementation correctness or deployment security.
 
 The requirements now have 13 entries instead of 39. Each describes necessary
 V1 behavior or a small operational safeguard; detailed schemas, numeric limits
-and dependency selection remain design work. Monitoring scope remains open.
+and dependency selection remain design work. V1 now uses captures on request.
 
 Historical commits still contain the previous documents. Updating current files
 does not erase earlier public content; no history rewrite was performed.

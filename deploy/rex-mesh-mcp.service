@@ -1,0 +1,17 @@
+[Unit]
+Description=Read-only Rex mesh MCP gateway
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/rex-mesh-mcp/gateway.env
+ExecStartPre=%h/.local/libexec/rex-mesh-mcp-wait-address ${REX_MCP_INTERFACE} ${REX_MCP_BIND}
+ExecStart=%h/.local/bin/rex-mesh-mcp --bind ${REX_MCP_BIND} --port ${REX_MCP_PORT} --host ${REX_MCP_HOST} --rex ${REX_MCP_REX}
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=12s
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

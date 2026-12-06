@@ -1,6 +1,6 @@
 # Requirements
 
-Status: draft for review. V1 is a read-only gateway written in Zig.
+V1 is a read-only gateway written in Zig.
 
 ## Goal
 
@@ -38,27 +38,11 @@ Everyone admitted by the network policy can read the exposed terminal data.
 Read-only access prevents changes; it does not hide secrets printed in terminals.
 The operator accepts that data exposure when enabling the gateway.
 
-## Zig implementation direction
+## Captures
 
-The equivalent of the earlier Rust stack is a Zig MCP library with an HTTP
-transport, plus a small Rex adapter. Start by evaluating a CLI wrapper to avoid
-reimplementing Rex's protocol. A community [Zig MCP SDK](https://github.com/PaytonWebber/zig-mcp-sdk)
-advertises Streamable HTTP support; it is a candidate, not a selected dependency.
-Check protocol compatibility, limits and security behavior with Grok Bot before
-choosing it. There is no requirement to recreate Tokio or Axum in Zig.
-
-## Monitoring options
-
-| Option | What the user gets | Cost or limitation |
-| --- | --- | --- |
-| Capture on request | Ask what is happening; receive the current output. | Simplest. Nothing updates until another call. |
-| Repeated captures | The client calls again at intervals or during a task. | Fresher information, but more calls and repeated text. Depends on client scheduling. |
-| Live events/output | The gateway follows Rex and forwards updates to the client. | Requires client support, persistent connections, bounded buffers and handling missed updates. It does not by itself make the assistant monitor in the background. |
-
-**Recommendation:** start with captures on request; permit clients to repeat them.
-Add live monitoring only if a client workflow needs it and supports it. Streamable
-HTTP is the MCP transport; its name does not require continuous terminal streaming.
-This remains the one scope choice awaiting confirmation.
+V1 captures pane output on request. Clients can repeat a capture to refresh it.
+Each result includes a capture time and says whether Rex returned only part of
+the output. Live events and continuous output are outside V1.
 
 ## Acceptance
 
