@@ -48,31 +48,31 @@ pub const Rex = struct {
     }
 
     pub fn observe(self: Rex, allocator: Allocator, host: []const u8, method: Method, args: anytype) !Value {
-        if (eql(u8, host, "@local")) return self.call(allocator, null, method, args);
+        return (try self.observeTarget(allocator, host, method, args)).value;
+    }
+
+    const Observation = struct { endpoint: ?[]const u8, value: Value };
+
+    fn observeTarget(self: Rex, allocator: Allocator, host: []const u8, method: Method, args: anytype) !Observation {
+        if (eql(u8, host, "@local")) return .{
+            .endpoint = null,
+            .value = try self.call(allocator, null, method, args),
+        };
         const endpoints = try self.remoteEndpoints(allocator, host);
         var last_error: anyerror = error.UnsupportedHost;
         for (endpoints) |candidate| {
             if (candidate != .string) continue;
             const endpoint = try directEndpoint(allocator, candidate.string) orelse continue;
-            return self.call(allocator, endpoint, method, args) catch |err| switch (err) {
+            const value = self.call(allocator, endpoint, method, args) catch |err| switch (err) {
                 error.RexFailed, error.Timeout => {
                     last_error = err;
                     continue;
                 },
                 else => return err,
             };
+            return .{ .endpoint = endpoint, .value = value };
         }
         return last_error;
-    }
-
-    fn inputEndpoint(self: Rex, allocator: Allocator, host: []const u8) !?[]const u8 {
-        if (eql(u8, host, "@local")) return null;
-        for (try self.remoteEndpoints(allocator, host)) |candidate| {
-            if (candidate == .string) {
-                if (try directEndpoint(allocator, candidate.string)) |endpoint| return endpoint;
-            }
-        }
-        return error.UnsupportedHost;
     }
 
     fn remoteEndpoints(self: Rex, allocator: Allocator, host: []const u8) ![]const Value {
@@ -97,13 +97,12 @@ pub const Rex = struct {
     }
 
     pub fn sendMessage(self: Rex, a: Allocator, host: []const u8, session: []const u8, block: []const u8, message: []const u8) !void {
-        const endpoint = try self.inputEndpoint(a, host);
-        const pane = try self.call(a, endpoint, .process, .{
+        const target = try self.observeTarget(a, host, .process, .{
             .session_id = session,
             .block_id = block,
             .args = struct {}{},
         });
-        const last_exit = field(pane, "last_exit") orelse return error.BadRexResponse;
+        const last_exit = field(target.value, "last_exit") orelse return error.BadRexResponse;
         if (last_exit != .null) return error.RexFailed;
 
         const Result = union(enum) { input: anyerror!void, timeout: std.Io.Cancelable!void };
@@ -111,7 +110,7 @@ pub const Rex = struct {
         var select = std.Io.Select(Result).init(self.io, &buffer);
         defer select.cancelDiscard();
         try select.concurrent(.timeout, std.Io.sleep, .{ self.io, .fromSeconds(3), .awake });
-        try select.concurrent(.input, inputOnce, .{ self, endpoint, session, block, message });
+        try select.concurrent(.input, inputOnce, .{ self, target.endpoint, session, block, message });
         return switch (try select.await()) {
             .input => |outcome| outcome catch error.SendOutcomeUnknown,
             .timeout => error.SendOutcomeUnknown,

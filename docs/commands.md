@@ -22,7 +22,8 @@ Use the installed `rex` executable from the
    paste and Enter in one operation.
 4. Use `capture_pane` again to check the response.
 
-The gateway checks the supplied pane on the selected endpoint before sending.
+The gateway checks the supplied pane through the host's configured direct
+endpoints. It sends once through the endpoint that verified the live pane.
 A successful call means Rex accepted the input. Check the pane to see whether
 the program submitted the message. Codex can leave the text in its prompt
 when bracketed paste is disabled.

@@ -53,6 +53,7 @@ if method == 'hosts.list':
     print(json.dumps({'hosts': [
         {'label': 'ready', 'endpoints': ['https://ready.example.invalid']},
         {'label': 'missing', 'endpoints': ['https://missing.example.invalid']},
+        {'label': 'fallback', 'endpoints': ['https://missing.example.invalid', 'https://ready.example.invalid']},
         {'label': 'stall', 'endpoints': ['https://stall.example.invalid']},
         {'label': 'large', 'endpoints': ['https://large.example.invalid']},
         {'label': 'uncertain', 'endpoints': ['https://uncertain.example.invalid', 'https://ready.example.invalid']},
@@ -244,14 +245,22 @@ class GatewayTest(unittest.TestCase):
                                   "session_id": SESSION, "block_id": BLOCK})
         self.assertEqual(self.sent.read_bytes(), message.encode())
 
+        reply = send("fallback", message)["result"]
+        self.assertFalse(reply.get("isError"), reply)
+        self.assertEqual(reply["structuredContent"], {
+            "status": "input_sent", "host": "fallback", "session_id": SESSION, "block_id": BLOCK,
+        })
+        self.assertEqual(self.sent.read_bytes(), message.encode() * 2)
+
         result = send("uncertain", message)["result"]
         self.assertTrue(result["isError"])
         self.assertIn("outcome unknown", result["content"][0]["text"])
-        self.assertEqual(self.sent.read_bytes(), message.encode() * 2)
+        self.assertEqual(self.sent.read_bytes(), message.encode() * 3)
 
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
         writes = [(argv[4], argv[5:7]) for argv in calls if len(argv) >= 6 and argv[5] in ("send", "send-key")]
         self.assertEqual(writes, [
+            ("https://ready.example.invalid", ["send", "--submit"]),
             ("https://ready.example.invalid", ["send", "--submit"]),
             ("https://uncertain.example.invalid", ["send", "--submit"]),
         ])
