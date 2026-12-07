@@ -14,6 +14,7 @@ const Config = struct {
     host: ?[]const u8,
     origin: ?[]const u8,
     rex: []const u8,
+    allow_pane_input: bool,
 };
 
 const Server = struct {
@@ -21,6 +22,7 @@ const Server = struct {
     rex: Rex,
     gpa: std.mem.Allocator,
     active: std.atomic.Value(u32) = .init(0),
+    sending: std.atomic.Value(bool) = .init(false),
 
     fn connection(self: *Server, stream: Io.net.Stream) void {
         const io = self.rex.io;
@@ -80,7 +82,8 @@ const Server = struct {
             error.StreamTooLong => return respond(&request, .payload_too_large, ""),
             else => return err,
         };
-        const result = try mcp.handle(allocator, self.rex, body);
+        const input = if (self.config.allow_pane_input) &self.sending else null;
+        const result = try mcp.handle(allocator, self.rex, input, body);
         try respond(&request, result.status, result.body);
     }
 
@@ -129,11 +132,19 @@ fn parseConfig(a: std.mem.Allocator, args: []const [:0]const u8) !Config {
     var host: ?[]const u8 = null;
     var origin: ?[]const u8 = null;
     var rex: []const u8 = "rex";
+    var allow_pane_input = false;
     var i: usize = 0;
-    while (i + 1 < args.len) : (i += 2) {
+    while (i < args.len) {
         const name = args[i];
+        if (eql(u8, name, "--allow-pane-input")) {
+            allow_pane_input = true;
+            i += 1;
+            continue;
+        }
+        if (i + 1 >= args.len) return error.InvalidArguments;
         const value = args[i + 1];
-        if (value.len == 0 or std.mem.indexOfAny(u8, value, " \t\r\n") != null)
+        const invalid_chars = if (eql(u8, name, "--rex")) "\t\r\n" else " \t\r\n";
+        if (value.len == 0 or std.mem.indexOfAny(u8, value, invalid_chars) != null)
             return error.InvalidArguments;
         if (eql(u8, name, "--bind")) {
             bind = value;
@@ -148,8 +159,9 @@ fn parseConfig(a: std.mem.Allocator, args: []const [:0]const u8) !Config {
         } else {
             return error.InvalidArguments;
         }
+        i += 2;
     }
-    if (i != args.len or port == 0) return error.InvalidArguments;
+    if (port == 0) return error.InvalidArguments;
     const address = Io.net.IpAddress.parse(bind, port) catch return error.InvalidBindAddress;
     const allowed = switch (address) {
         .ip4 => |ip| ip.bytes[0] == 127 or (ip.bytes[0] == 100 and ip.bytes[1] & 0xc0 == 0x40),
@@ -163,6 +175,7 @@ fn parseConfig(a: std.mem.Allocator, args: []const [:0]const u8) !Config {
         .host = host,
         .origin = origin,
         .rex = rex,
+        .allow_pane_input = allow_pane_input,
     };
 }
 
@@ -174,7 +187,7 @@ pub fn main(init: std.process.Init) !void {
     const a = init.arena.allocator();
     const args = try init.minimal.args.toSlice(a);
     if (args.len == 2 and eql(u8, args[1], "--help")) {
-        try Io.File.stdout().writeStreamingAll(init.io, "rex-mesh-mcp [--bind IP] [--port PORT] [--host HOST:PORT] [--origin ORIGIN] [--rex PATH]\n");
+        try Io.File.stdout().writeStreamingAll(init.io, "rex-mesh-mcp [--bind IP] [--port PORT] [--host HOST:PORT] [--origin ORIGIN] [--rex PATH] [--allow-pane-input]\n");
         return;
     }
     const config = parseConfig(a, args[1..]) catch |err| {
@@ -208,7 +221,7 @@ pub fn main(init: std.process.Init) !void {
     var connections: Io.Group = .init;
     defer connections.cancel(init.io);
 
-    std.log.info("gateway listening in read-only mode", .{});
+    std.log.info("gateway listening in {s} mode", .{if (config.allow_pane_input) "pane input" else "read-only"});
     while (!stopping.load(.monotonic)) {
         var fds = [_]std.posix.pollfd{.{ .fd = listener.socket.handle, .events = std.posix.POLL.IN, .revents = 0 }};
         const ready = try std.posix.poll(&fds, 200);

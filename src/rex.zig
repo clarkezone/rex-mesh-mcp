@@ -6,6 +6,7 @@ const eql = std.mem.eql;
 
 pub const max_output = 256 * 1024;
 pub const capture_bytes = 32 * 1024;
+pub const message_limit = 2048;
 
 pub const Rex = struct {
     io: std.Io,
@@ -48,6 +49,33 @@ pub const Rex = struct {
 
     pub fn observe(self: Rex, allocator: Allocator, host: []const u8, method: Method, args: anytype) !Value {
         if (eql(u8, host, "@local")) return self.call(allocator, null, method, args);
+        const endpoints = try self.remoteEndpoints(allocator, host);
+        var last_error: anyerror = error.UnsupportedHost;
+        for (endpoints) |candidate| {
+            if (candidate != .string) continue;
+            const endpoint = try directEndpoint(allocator, candidate.string) orelse continue;
+            return self.call(allocator, endpoint, method, args) catch |err| switch (err) {
+                error.RexFailed, error.Timeout => {
+                    last_error = err;
+                    continue;
+                },
+                else => return err,
+            };
+        }
+        return last_error;
+    }
+
+    fn inputEndpoint(self: Rex, allocator: Allocator, host: []const u8) !?[]const u8 {
+        if (eql(u8, host, "@local")) return null;
+        for (try self.remoteEndpoints(allocator, host)) |candidate| {
+            if (candidate == .string) {
+                if (try directEndpoint(allocator, candidate.string)) |endpoint| return endpoint;
+            }
+        }
+        return error.UnsupportedHost;
+    }
+
+    fn remoteEndpoints(self: Rex, allocator: Allocator, host: []const u8) ![]const Value {
         const remote_label = if (std.mem.startsWith(u8, host, "@@")) host[1..] else if (host[0] == '@')
             return error.UnknownHost
         else
@@ -65,19 +93,53 @@ pub const Rex = struct {
         const entry = found orelse return error.UnknownHost;
         const endpoints = field(entry, "endpoints") orelse return error.UnsupportedHost;
         if (endpoints != .array) return error.UnsupportedHost;
-        var last_error: anyerror = error.UnsupportedHost;
-        for (endpoints.array.items) |candidate| {
-            if (candidate != .string) continue;
-            const endpoint = try directEndpoint(allocator, candidate.string) orelse continue;
-            return self.call(allocator, endpoint, method, args) catch |err| switch (err) {
-                error.RexFailed, error.Timeout => {
-                    last_error = err;
-                    continue;
-                },
-                else => return err,
-            };
-        }
-        return last_error;
+        return endpoints.array.items;
+    }
+
+    pub fn sendMessage(self: Rex, a: Allocator, host: []const u8, session: []const u8, block: []const u8, message: []const u8) !void {
+        const endpoint = try self.inputEndpoint(a, host);
+        const pane = try self.call(a, endpoint, .process, .{
+            .session_id = session,
+            .block_id = block,
+            .args = struct {}{},
+        });
+        const last_exit = field(pane, "last_exit") orelse return error.BadRexResponse;
+        if (last_exit != .null) return error.RexFailed;
+
+        const Result = union(enum) { input: anyerror!void, timeout: std.Io.Cancelable!void };
+        var buffer: [2]Result = undefined;
+        var select = std.Io.Select(Result).init(self.io, &buffer);
+        defer select.cancelDiscard();
+        try select.concurrent(.timeout, std.Io.sleep, .{ self.io, .fromSeconds(3), .awake });
+        try select.concurrent(.input, inputOnce, .{ self, endpoint, session, block, message });
+        return switch (try select.await()) {
+            .input => |outcome| outcome catch error.SendOutcomeUnknown,
+            .timeout => error.SendOutcomeUnknown,
+        };
+    }
+
+    fn inputOnce(self: Rex, endpoint: ?[]const u8, session: []const u8, block: []const u8, message: []const u8) !void {
+        const base = [_][]const u8{ self.executable, "--autostart=false", "--timeout=2s", "--color=never" };
+        const tail = [_][]const u8{ "send", "--submit", "-s", session, "-b", block };
+        var remote = base ++ .{ "-S", "" } ++ tail;
+        const local = base ++ tail;
+        const argv: []const []const u8 = if (endpoint) |address| blk: {
+            remote[base.len + 1] = address;
+            break :blk &remote;
+        } else &local;
+        var child = try std.process.spawn(self.io, .{
+            .argv = argv,
+            .environ_map = self.environment,
+            .stdin = .pipe,
+            .stdout = .ignore,
+            .stderr = .ignore,
+        });
+        defer child.kill(self.io);
+        try child.stdin.?.writeStreamingAll(self.io, message);
+        child.stdin.?.close(self.io);
+        child.stdin = null;
+        const term = try child.wait(self.io);
+        if (term != .exited or term.exited != 0) return error.SendOutcomeUnknown;
     }
 };
 
