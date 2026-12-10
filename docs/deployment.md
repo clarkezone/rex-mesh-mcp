@@ -1,6 +1,7 @@
 # Deploy on a private tailnet
 
-Run the gateway as the same Linux user that runs the local Rex server. Use a
+Install the [required version of Rex](../README.md#rex-prerequisite) and run
+the gateway as the same Linux user that runs the local Rex server. Use a
 dedicated, unused port and grant only the MCP client devices that need it.
 Start with a loopback smoke test before installing the user service.
 
@@ -32,9 +33,10 @@ install -D -m 0644 deploy/rex-mesh-mcp.service ~/.config/systemd/user/rex-mesh-m
 install -d -m 0700 ~/.config/rex-mesh-mcp
 ```
 
-Create `~/.config/rex-mesh-mcp/gateway.env` with mode 0600. Replace the bind address
-and Rex executable path. The host must match the authority in the client's URL,
-including the port. Use `tailscale ip` to look up the assigned address.
+Create `~/.config/rex-mesh-mcp/gateway.env` with mode 0600. Set `REX_MCP_REX` to
+the absolute path of the `rex` executable from your server installation. The
+host must match the authority in the client's URL, including the port. Use
+`tailscale ip` to look up the assigned bind address.
 
 ```ini
 REX_MCP_INTERFACE=tailscale0

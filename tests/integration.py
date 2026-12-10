@@ -29,6 +29,12 @@ endpoint = None
 if argv[0] == '-S':
     endpoint = argv[1]
     argv = argv[2:]
+if argv[0] == 'send':
+    assert endpoint in ('https://ready.example.invalid', 'https://uncertain.example.invalid')
+    assert argv == ['send', '--submit', '-s', os.environ['FIXTURE_SESSION'], '-b', os.environ['FIXTURE_BLOCK']]
+    with open(os.environ['FIXTURE_INPUT'], 'ab') as f:
+        f.write(sys.stdin.buffer.read())
+    sys.exit(1 if endpoint == 'https://uncertain.example.invalid' else 0)
 assert argv[:2] == ['api', 'call'] and len(argv) == 4
 method, args = argv[2], json.loads(argv[3])
 if endpoint == 'https://missing.example.invalid':
@@ -47,8 +53,11 @@ if method == 'hosts.list':
     print(json.dumps({'hosts': [
         {'label': 'ready', 'endpoints': ['https://ready.example.invalid']},
         {'label': 'missing', 'endpoints': ['https://missing.example.invalid']},
+        {'label': 'fallback', 'endpoints': ['https://missing.example.invalid', 'https://ready.example.invalid']},
         {'label': 'stall', 'endpoints': ['https://stall.example.invalid']},
         {'label': 'large', 'endpoints': ['https://large.example.invalid']},
+        {'label': 'uncertain', 'endpoints': ['https://uncertain.example.invalid', 'https://ready.example.invalid']},
+        {'label': 'exited', 'endpoints': ['https://exited.example.invalid']},
         {'label': '@local', 'endpoints': ['https://remote-local.example.invalid']},
         {'label': 'unexpected', 'endpoints': ['https://unexpected.example.invalid']},
         {'label': 'ssh-only', 'endpoints': ['ssh://unsupported.example.invalid']},
@@ -67,7 +76,8 @@ elif method in ('com.superlogical.terminal.format', 'com.superlogical.terminal.p
         print(json.dumps({'content': 'TERMINAL-CANARY λ', 'id': 12, 'eof': False}))
     else:
         assert args['args'] == {}
-        print(json.dumps({'foreground': {'name': 'demo'}, 'last_exit': None}))
+        last_exit = {'exit_code': 0} if endpoint == 'https://exited.example.invalid' else None
+        print(json.dumps({'foreground': {'name': 'demo'}, 'last_exit': last_exit}))
 else:
     raise RuntimeError('unexpected forwarded method')
 """
@@ -78,19 +88,23 @@ class GatewayTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = pathlib.Path(self.tmp.name)
-        fixture = root / "rex"
+        fixture = root / "Rex App" / "rex"
+        fixture.parent.mkdir()
         fixture.write_text(FIXTURE)
         fixture.chmod(0o755)
         self.calls = root / "calls.jsonl"
         self.calls.touch()
+        self.sent = root / "sent.txt"
+        self.sent.touch()
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
         environment = dict(os.environ, FIXTURE_CALLS=str(self.calls), FIXTURE_SESSION=SESSION,
-                           FIXTURE_BLOCK=BLOCK, REX_SERVER="https://wrong.example.invalid")
+                           FIXTURE_BLOCK=BLOCK, FIXTURE_INPUT=str(self.sent), REX_SERVER="https://wrong.example.invalid")
+        input_options = ["--allow-pane-input"] if self._testMethodName == "test_opt_in_sends_once_to_existing_pane" else []
         self.server = subprocess.Popen(
             [BINARY, "--port", str(self.port), "--rex", fixture, "--host", f"gateway.example:{self.port}",
-             "--origin", "https://app.example"], env=environment, stderr=subprocess.PIPE,
+             "--origin", "https://app.example", *input_options], env=environment, stderr=subprocess.PIPE,
         )
         self.addCleanup(self.stop_server)
         for _ in range(100):
@@ -114,7 +128,7 @@ class GatewayTest(unittest.TestCase):
             self.server.communicate()
             raise
         self.assertEqual(self.server.returncode, 0, logs.decode())
-        for canary in (b"TERMINAL-CANARY", b"PRIVATE-UPSTREAM-ERROR", b"wrong.example.invalid"):
+        for canary in (b"TERMINAL-CANARY", b"PRIVATE-UPSTREAM-ERROR", b"wrong.example.invalid", b"INPUT-CANARY"):
             self.assertNotIn(canary, logs)
 
     def request(self, method, path, body=None, headers=None):
@@ -154,6 +168,8 @@ class GatewayTest(unittest.TestCase):
         self.assertTrue(all(tool["annotations"]["readOnlyHint"] for tool in tools))
         self.assertEqual(tools[0]["inputSchema"]["properties"], {})
         self.assertIn("error", self.call("server.stop"))
+        self.assertIn("error", self.call("send_message", host="@local", session_id=SESSION,
+                                         block_id=BLOCK, message="INPUT-CANARY"))
         self.assertIn("error", self.call("list_sessions", host="ready", method="server.stop"))
         self.assertIn("error", self.call("inspect_session", host="@local", session_id="short"))
         self.assertEqual(self.calls.read_text(), "")
@@ -209,6 +225,46 @@ class GatewayTest(unittest.TestCase):
             result = stalled.result(timeout=6)
             self.assertTrue(result["result"]["isError"])
             self.assertIn("timed out", result["result"]["content"][0]["text"])
+
+    def test_opt_in_sends_once_to_existing_pane(self):
+        tools = self.rpc("tools/list")["result"]["tools"]
+        self.assertEqual(tools[-1]["name"], "send_message")
+        self.assertFalse(tools[-1]["annotations"]["readOnlyHint"])
+
+        def send(host, message):
+            return self.call("send_message", host=host, session_id=SESSION, block_id=BLOCK, message=message)
+
+        self.assertIn("error", send("ready", "first\nsecond"))
+        self.assertIn("error", send("ready", "control\x1b"))
+        self.assertTrue(send("exited", "INPUT-CANARY")["result"]["isError"])
+        self.assertEqual(self.sent.read_text(), "")
+
+        message = "INPUT-CANARY λ"
+        result = send("ready", message)["result"]["structuredContent"]
+        self.assertEqual(result, {"status": "input_sent", "host": "ready",
+                                  "session_id": SESSION, "block_id": BLOCK})
+        self.assertEqual(self.sent.read_bytes(), message.encode())
+
+        reply = send("fallback", message)["result"]
+        self.assertFalse(reply.get("isError"), reply)
+        self.assertEqual(reply["structuredContent"], {
+            "status": "input_sent", "host": "fallback", "session_id": SESSION, "block_id": BLOCK,
+        })
+        self.assertEqual(self.sent.read_bytes(), message.encode() * 2)
+
+        result = send("uncertain", message)["result"]
+        self.assertTrue(result["isError"])
+        self.assertIn("outcome unknown", result["content"][0]["text"])
+        self.assertEqual(self.sent.read_bytes(), message.encode() * 3)
+
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        writes = [(argv[4], argv[5:7]) for argv in calls if len(argv) >= 6 and argv[5] in ("send", "send-key")]
+        self.assertEqual(writes, [
+            ("https://ready.example.invalid", ["send", "--submit"]),
+            ("https://ready.example.invalid", ["send", "--submit"]),
+            ("https://uncertain.example.invalid", ["send", "--submit"]),
+        ])
+        self.assertTrue(all(message not in argv for argv in calls))
 
 
 if __name__ == "__main__":
