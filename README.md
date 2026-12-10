@@ -3,7 +3,8 @@
 A Zig gateway for observing Rex servers, sessions, tabs and terminal panes over
 MCP Streamable HTTP. It uses Rex's local server and configured remotes and is
 designed for private Tailscale access from clients such as Grok Bot. The default
-is read-only. Operators can opt in to [sending messages to existing panes](docs/commands.md).
+is read-only. Start the gateway with `--allow-pane-input` to enable
+[`send_message` for existing panes](docs/commands.md).
 
 ## Rex prerequisite
 
